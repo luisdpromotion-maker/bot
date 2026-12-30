@@ -1,0 +1,206 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Crear proyecto
+        run: |
+          P=app/src/main; J=$P/java/bot/ave; mkdir -p $J $P/res/xml
+          cat > settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          E
+          cat > app/build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'bot.ave'
+            compileSdk 34
+            defaultConfig { applicationId 'bot.ave'; minSdk 29; targetSdk 34 }
+          }
+          E
+          cat > $P/AndroidManifest.xml <<'E'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+            <application android:label="Bot Ave">
+              <activity android:name=".Main" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".Cap" android:foregroundServiceType="mediaProjection"/>
+              <service android:name=".Tap" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/tap"/>
+              </service>
+            </application>
+          </manifest>
+          E
+          cat > $P/res/xml/tap.xml <<'E'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"/>
+          E
+          cat > $J/Main.java <<'E'
+          package bot.ave;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.*;
+          public class Main extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(1); l.setPadding(40, 200, 40, 40);
+              Button a = new Button(this); a.setText("1. Activar accesibilidad");
+              a.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+              Button c = new Button(this); c.setText("2. Permitir captura (toda la pantalla)");
+              c.setOnClickListener(v -> startActivityForResult(
+                  getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 1));
+              l.addView(a); l.addView(c); setContentView(l);
+            }
+            protected void onActivityResult(int q, int r, Intent d) {
+              if (r == RESULT_OK) startForegroundService(new Intent(this, Cap.class).putExtra("r", r).putExtra("d", d));
+            }
+          }
+          E
+          cat > $J/Tap.java <<'E'
+          package bot.ave;
+          import android.accessibilityservice.*;
+          import android.graphics.Path;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.Button;
+          public class Tap extends AccessibilityService {
+            static Tap me; static volatile boolean on;
+            protected void onServiceConnected() {
+              me = this;
+              Button b = new Button(this); b.setText("▶");
+              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶"); });
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(150, 130,
+                  WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
+              p.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+              getSystemService(WindowManager.class).addView(b, p);
+            }
+            void tap(float x, float y) {
+              Path p = new Path(); p.moveTo(x, y);
+              dispatchGesture(new GestureDescription.Builder()
+                  .addStroke(new GestureDescription.StrokeDescription(p, 0, 10)).build(), null, null);
+            }
+            public void onAccessibilityEvent(AccessibilityEvent e) {}
+            public void onInterrupt() {}
+          }
+          E
+          cat > $J/Cap.java <<'E'
+          package bot.ave;
+          import android.app.*;
+          import android.content.Intent;
+          import android.graphics.PixelFormat;
+          import android.media.*;
+          import android.media.projection.*;
+          import android.os.*;
+          import android.util.DisplayMetrics;
+          import android.view.WindowManager;
+          import java.nio.ByteBuffer;
+          import java.util.Arrays;
+          public class Cap extends Service {
+            static final int W = 360;
+            int H, stride, sw, sh; ByteBuffer buf;
+            float lastY = -1, vy; long lastT, lastTap;
+            public IBinder onBind(Intent i) { return null; }
+            public int onStartCommand(Intent i, int f, int id) {
+              getSystemService(NotificationManager.class).createNotificationChannel(
+                  new NotificationChannel("c", "Bot", NotificationManager.IMPORTANCE_LOW));
+              startForeground(1, new Notification.Builder(this, "c").setContentTitle("Bot activo")
+                  .setSmallIcon(android.R.drawable.ic_media_play).build());
+              DisplayMetrics m = new DisplayMetrics();
+              getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(m);
+              sw = m.widthPixels; sh = m.heightPixels; H = W * sh / sw;
+              MediaProjection mp = getSystemService(MediaProjectionManager.class)
+                  .getMediaProjection(i.getIntExtra("r", 0), i.getParcelableExtra("d"));
+              HandlerThread t = new HandlerThread("v"); t.start();
+              Handler h = new Handler(t.getLooper());
+              mp.registerCallback(new MediaProjection.Callback() {
+                public void onStop() { stopSelf(); }
+              }, h);
+              ImageReader r = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2);
+              r.setOnImageAvailableListener(x -> {
+                Image img = x.acquireLatestImage();
+                if (img == null) return;
+                buf = img.getPlanes()[0].getBuffer(); stride = img.getPlanes()[0].getRowStride();
+                if (Tap.on && Tap.me != null) play();
+                img.close();
+              }, h);
+              mp.createVirtualDisplay("v", W, H, m.densityDpi, 16, r.getSurface(), null, h);
+              return START_NOT_STICKY;
+            }
+            int c(int x, int y, int k) { return buf.get(y * stride + x * 4 + k) & 255; }
+            int diff(int a, int y, int b, int z) {
+              return Math.abs(c(a,y,0)-c(b,z,0)) + Math.abs(c(a,y,1)-c(b,z,1)) + Math.abs(c(a,y,2)-c(b,z,2));
+            }
+            void play() {
+              int y0 = H*18/100, y1 = H*86/100, n = (y1-y0+5)/6;
+              float[] e = new float[W];
+              for (int x = 1; x < W-1; x++) {
+                for (int y = y0; y < y1; y += 6) if (diff(x+1, y, x-1, y) > 30) e[x]++;
+                e[x] /= n;
+              }
+              // columnas: dos bordes verticales largos separados ~42 px
+              int colX = -1, colW = 0;
+              for (int x = W/4; x < W-50 && colX < 0; x++) {
+                float best = .55f;
+                for (int w = 38; w < 47; w++) {
+                  float s = Math.min(e[x], Math.max(e[x+w-1], Math.max(e[x+w], e[x+w+1])));
+                  if (s > best) { best = s; colX = x; colW = w; }
+                }
+              }
+              float target = H * .5f;
+              if (colX >= 0) {
+                // el hueco: tramo mas largo que no se parece a la columna
+                int len = colW - 6; int[][] t = new int[len][3];
+                int[] v = new int[n];
+                for (int j = 0; j < len; j++) for (int k = 0; k < 3; k++) {
+                  int q = 0;
+                  for (int y = y0; y < y1; y += 6) v[q++] = c(colX+4+j, y, k);
+                  Arrays.sort(v); t[j][k] = v[n/2];
+                }
+                int run = 0, best = 0, end = 0;
+                for (int y = H*17/100; y < H*92/100; y++) {
+                  int d = 0;
+                  for (int j = 0; j < len; j++) for (int k = 0; k < 3; k++) d += Math.abs(c(colX+4+j, y, k) - t[j][k]);
+                  run = d < 22 * len * 3 ? 0 : run + 1;
+                  if (run > best) { best = run; end = y; }
+                }
+                if (best > H*.15f && best < H*.42f) target = end - best * .38f;
+              }
+              // ave: pixeles rojos en su franja
+              long sum = 0; int count = 0;
+              for (int y = H*17/100; y < H*9/10; y += 2) for (int x = W/4; x < W*43/100; x += 2) {
+                int R = c(x,y,0), G = c(x,y,1), B = c(x,y,2);
+                if (R > 120 && G < 95 && B < 90 && R - G > 55) { sum += y; count++; }
+              }
+              if (count < 8) return;
+              float y = (float) sum / count;
+              long now = SystemClock.uptimeMillis();
+              if (lastY >= 0 && now > lastT) vy = (y - lastY) / (now - lastT);
+              lastY = y; lastT = now;
+              if (y + vy * 80 > target && vy > -.05f && now - lastTap > 160) {
+                lastTap = now; Tap.me.tap(sw * .7f, sh * .55f);
+              }
+            }
+          }
+          E
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: BotAve, path: app/build/outputs/apk/debug/app-debug.apk}
