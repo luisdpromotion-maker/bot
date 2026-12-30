@@ -85,8 +85,8 @@ jobs:
             static Tap me; static volatile boolean on;
             protected void onServiceConnected() {
               me = this;
-              Button b = new Button(this); b.setText("▶");
-              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶"); });
+              Button b = new Button(this); b.setText("▶2");
+              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶2"); });
               WindowManager.LayoutParams p = new WindowManager.LayoutParams(150, 130,
                   WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
@@ -185,17 +185,26 @@ jobs:
                 if (best > H*.15f && best < H*.42f) target = end - best * .38f;
               }
               // ave: pixeles rojos en su franja
-              long sum = 0; int count = 0;
-              for (int y = H*17/100; y < H*9/10; y += 2) for (int x = W/4; x < W*43/100; x += 2) {
+              int top = H*17/100; int[] rows = new int[H];
+              for (int y = top; y < H*9/10; y += 2) for (int x = W/4; x < W*43/100; x += 2) {
                 int R = c(x,y,0), G = c(x,y,1), B = c(x,y,2);
-                if (R > 120 && G < 95 && B < 90 && R - G > 55) { sum += y; count++; }
+                if (R > 110 && G < 80 && B < 80 && R > G*2) rows[y]++;
               }
-              if (count < 8) return;
-              float y = (float) sum / count;
+              // solo la mancha roja mas densa (el ave)
+              int mejor = 0, centro = 0;
+              for (int y = top; y < H*9/10 - 48; y += 2) {
+                int s = 0;
+                for (int k = 0; k < 48; k += 2) s += rows[y+k];
+                if (s > mejor) { mejor = s; centro = y; }
+              }
+              if (mejor < 8) return;
+              float suma = 0;
+              for (int k = 0; k < 48; k += 2) suma += (centro+k) * rows[centro+k];
+              float y = suma / mejor;
               long now = SystemClock.uptimeMillis();
               if (lastY >= 0 && now > lastT) vy = (y - lastY) / (now - lastT);
               lastY = y; lastT = now;
-              if (y + vy * 80 > target && vy > -.05f && now - lastTap > 160) {
+              if (y + vy * 80 > target && vy >= 0 && now - lastTap > 230) {
                 lastTap = now; Tap.me.tap(sw * .7f, sh * .55f);
               }
             }
