@@ -85,8 +85,8 @@ jobs:
             static Tap me; static volatile boolean on;
             protected void onServiceConnected() {
               me = this;
-              Button b = new Button(this); b.setText("▶3");
-              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶3"); });
+              Button b = new Button(this); b.setText("▶4");
+              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶4"); });
               WindowManager.LayoutParams p = new WindowManager.LayoutParams(150, 130,
                   WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
@@ -153,7 +153,7 @@ jobs:
               int y0 = H*18/100, y1 = H*86/100, n = (y1-y0+5)/6;
               float[] e = new float[W];
               for (int x = 1; x < W-1; x++) {
-                for (int y = y0; y < y1; y += 6) if (diff(x+1, y, x-1, y) > 30) e[x]++;
+                for (int y = y0; y < y1; y += 6) if (diff(x+1, y, x-1, y) > 18) e[x]++;
                 e[x] /= n;
               }
               // columnas: dos bordes verticales largos separados ~42 px
@@ -179,7 +179,7 @@ jobs:
                 for (int y = H*17/100; y < H*92/100; y++) {
                   int d = 0;
                   for (int j = 0; j < len; j++) for (int k = 0; k < 3; k++) d += Math.abs(c(colX+4+j, y, k) - t[j][k]);
-                  run = d < 22 * len * 3 ? 0 : run + 1;
+                  run = d < 14 * len * 3 ? 0 : run + 1;
                   if (run > best) { best = run; end = y; }
                 }
                 if (best > H*.15f && best < H*.42f) target = meta = end - best * .38f;
