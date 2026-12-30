@@ -1,45 +1,298 @@
-      - name: Mejoras v7
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Crear proyecto
         run: |
-          python3 - <<'E'
-          def cambiar(f, a, b):
-              p = 'app/src/main/java/bot/ave/' + f
-              s = open(p, encoding='utf-8').read()
-              assert a in s, a
-              open(p, 'w', encoding='utf-8').write(s.replace(a, b))
-          def cap(a, b): cambiar('Cap.java', a, b)
-          cap('ByteBuffer buf;', 'ByteBuffer buf; byte[] pix, ant; int turno; long tant;')
-          cap('if (Tap.on && Tap.me != null) play();', '''if (pix == null || pix.length != buf.remaining()) { pix = new byte[buf.remaining()]; ant = new byte[pix.length]; }
-          buf.get(pix);
-          if (Tap.on && Tap.me != null) play();
-          if (SystemClock.uptimeMillis() - tant > 180) { System.arraycopy(pix, 0, ant, 0, pix.length); tant = SystemClock.uptimeMillis(); }''')
-          cap('return buf.get(y * stride + x * 4 + k) & 255;', 'return pix[y * stride + x * 4 + k] & 255;')
-          cap('i < COL.length && colX < 0', 'i < 2 && colX < 0')
-          cap('int w = (mundo + i) % COL.length;', 'int w = i == 0 ? mundo : (mundo + 1 + turno++ % 4) % COL.length;')
-          cap('x < W-36; x++)', 'x < W-36; x += 3)')
-          cap('now - lastTap > 230', 'now - lastTap > 180')
-          cap('void play() {', '''boolean naranja(byte[] p, int x, int y) {
-            int i = y * stride + x * 4, R = p[i] & 255, G = p[i+1] & 255, B = p[i+2] & 255;
-            return R > 170 && R - B > 100 && G > 50 && G < 170;
+          P=app/src/main; J=$P/java/bot/ave; mkdir -p $J $P/res/xml
+          cat > settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          E
+          cat > app/build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'bot.ave'
+            compileSdk 34
+            defaultConfig { applicationId 'bot.ave'; minSdk 29; targetSdk 34 }
           }
-          int movidos(int x, int y, int lado) {
-            int n = 0;
-            for (int a = x; a < x+lado; a += 2) for (int b = y; b < y+lado; b += 2)
-              if (naranja(pix, a, b) && !naranja(ant, a, b)) n++;
-            return n;
-          }
-          float meteoro() {
-            for (int y = H*21/100; y < H*86/100; y += 8) for (int x = 155; x < 270; x += 8) {
-              int n = movidos(x, y, 24);
-              if (n >= 28 && movidos(x-12, y-12, 48) < n * 1.7f) return y + 12;
+          E
+          cat > $P/AndroidManifest.xml <<'E'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+            <application android:label="Bot Ave">
+              <activity android:name=".Main" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".Cap" android:foregroundServiceType="mediaProjection"/>
+              <service android:name=".Tap" android:exported="true"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/tap"/>
+              </service>
+            </application>
+          </manifest>
+          E
+          cat > $P/res/xml/tap.xml <<'E'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"/>
+          E
+          cat > $J/Main.java <<'E'
+          package bot.ave;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.*;
+          public class Main extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(1); l.setPadding(40, 200, 40, 40);
+              Button a = new Button(this); a.setText("1. Activar accesibilidad");
+              a.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+              Button c = new Button(this); c.setText("2. Permitir captura (toda la pantalla)");
+              c.setOnClickListener(v -> startActivityForResult(
+                  getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 1));
+              l.addView(a); l.addView(c); setContentView(l);
             }
-            return -1;
+            protected void onActivityResult(int q, int r, Intent d) {
+              if (r == RESULT_OK) startForegroundService(new Intent(this, Cap.class).putExtra("r", r).putExtra("d", d));
+            }
           }
-          void play() {''')
-          cap('if (now - lastTap > 60 && now - lastTap < 160) {', '''if (mundo == 3) {
-            float m = meteoro();
-            if (m > 0 && Math.abs(m - target + 20) < 55) target = m > target - 20 ? m - 30 : m + 80;
+          E
+          cat > $J/Tap.java <<'E'
+          package bot.ave;
+          import android.accessibilityservice.*;
+          import android.graphics.Path;
+          import android.view.*;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.Button;
+          public class Tap extends AccessibilityService {
+            static Tap me; static volatile boolean on;
+            protected void onServiceConnected() {
+              me = this;
+              Button b = new Button(this); b.setText("▶7");
+              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶7"); });
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(150, 130,
+                  WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                  WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
+              p.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+              getSystemService(WindowManager.class).addView(b, p);
+            }
+            void tap(float x, float y) {
+              Path p = new Path(); p.moveTo(x, y);
+              dispatchGesture(new GestureDescription.Builder()
+                  .addStroke(new GestureDescription.StrokeDescription(p, 0, 10)).build(), null, null);
+            }
+            public void onAccessibilityEvent(AccessibilityEvent e) {}
+            public void onInterrupt() {}
           }
-          if (now - lastTap > 60 && now - lastTap < 160) {''')
-          cambiar('Tap.java', '▶6', '▶7')
+          E
+          cat > $J/Cap.java <<'E'
+          package bot.ave;
+          import android.app.*;
+          import android.content.Intent;
+          import android.graphics.PixelFormat;
+          import android.media.*;
+          import android.media.projection.*;
+          import android.os.*;
+          import android.util.DisplayMetrics;
+          import android.view.WindowManager;
+          import java.nio.ByteBuffer;
+          import java.util.Arrays;
+          public class Cap extends Service {
+            static final int W = 360;
+            int H, stride, sw, sh; byte[] pix, ant; int turno; long tant;
+            float lastY = -1, vy; long lastT, lastTap, visto; float meta;
+              int mundo; long ux2, uesc, uoro, cx, cy;
+            public IBinder onBind(Intent i) { return null; }
+            public int onStartCommand(Intent i, int f, int id) {
+              getSystemService(NotificationManager.class).createNotificationChannel(
+                  new NotificationChannel("c", "Bot", NotificationManager.IMPORTANCE_LOW));
+              startForeground(1, new Notification.Builder(this, "c").setContentTitle("Bot activo")
+                  .setSmallIcon(android.R.drawable.ic_media_play).build());
+              DisplayMetrics m = new DisplayMetrics();
+              getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(m);
+              sw = m.widthPixels; sh = m.heightPixels; H = W * sh / sw;
+              MediaProjection mp = getSystemService(MediaProjectionManager.class)
+                  .getMediaProjection(i.getIntExtra("r", 0), i.getParcelableExtra("d"));
+              HandlerThread t = new HandlerThread("v"); t.start();
+              Handler h = new Handler(t.getLooper());
+              mp.registerCallback(new MediaProjection.Callback() {
+                public void onStop() { stopSelf(); }
+              }, h);
+              ImageReader r = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2);
+              r.setOnImageAvailableListener(x -> {
+                Image img = x.acquireLatestImage();
+                if (img == null) return;
+                ByteBuffer buf = img.getPlanes()[0].getBuffer(); stride = img.getPlanes()[0].getRowStride();
+                if (pix == null || pix.length != buf.remaining()) { pix = new byte[buf.remaining()]; ant = new byte[pix.length]; }
+                buf.get(pix);
+                if (Tap.on && Tap.me != null) play();
+                img.close();
+                if (SystemClock.uptimeMillis() - tant > 180) { System.arraycopy(pix, 0, ant, 0, pix.length); tant = SystemClock.uptimeMillis(); }
+              }, h);
+              mp.createVirtualDisplay("v", W, H, m.densityDpi, 16, r.getSurface(), null, h);
+              return START_NOT_STICKY;
+            }
+            int c(int x, int y, int k) { return pix[y * stride + x * 4 + k] & 255; }
+            boolean disponible(int x, int y) {
+              int n = 0;
+              for (int a = x-5; a <= x+5; a++) for (int b = y-5; b <= y+5; b++) {
+                int R = c(a,b,0), G = c(a,b,1), B = c(a,b,2);
+                if (G > 170 && G - R > 50 && G - B > 30) n++;
+              }
+              return n > 60;
+            }
+            boolean impulso() {
+              int n = 0;
+              for (int r = 28; r <= 30; r += 2) for (int i = 0; i < 48; i++) {
+                int x = 288 + (int)(r * Math.cos(i * Math.PI / 24));
+                int y = H - 89 + (int)(r * Math.sin(i * Math.PI / 24));
+                if (c(x,y,0) > 190 && c(x,y,1) > 140) n++;
+              }
+              return n > 50;
+            }
+            boolean sinVidas() {
+              int n = 0;
+              for (int x = 262; x < 283; x++) for (int y = 77; y < 96; y++)
+                if (c(x,y,0) > 200 && c(x,y,1) < 80 && c(x,y,2) < 90) n++;
+              return n < 25;
+            }
+            void boton(int x, int y) { Tap.me.tap((float) x * sw / W, (float) y * sh / H); }
+            boolean corazonRojo(int x, int y) { return c(x,y,0) > 200 && c(x,y,1) < 60 && c(x,y,2) < 80; }
+            boolean corazon() {
+              for (int y = H*17/100; y < H*86/100; y += 3) for (int x = 130; x < 300; x += 3) {
+                if (!corazonRojo(x, y)) continue;
+                int n = 0, mx = 0, my = 0, x0 = 999, x1 = 0, y0 = 9999, y1 = 0;
+                for (int a = x-20; a <= x+20; a++) for (int b = y-4; b <= y+18; b++)
+                  if (corazonRojo(a, b)) {
+                    n++; mx += a; my += b;
+                    x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
+                  }
+                if (n > 135 && n < 215 && x1-x0 >= 15 && x1-x0 <= 23 && y1-y0 >= 11 && y1-y0 <= 17) {
+                  cx = mx / n; cy = my / n; return true;
+                }
+              }
+              return false;
+            }
+            boolean naranja(byte[] p, int x, int y) {
+              int i = y * stride + x * 4, R = p[i] & 255, G = p[i+1] & 255, B = p[i+2] & 255;
+              return R > 170 && R - B > 100 && G > 50 && G < 170;
+            }
+            int movidos(int x, int y, int lado) {
+              int n = 0;
+              for (int a = x; a < x+lado; a += 2) for (int b = y; b < y+lado; b += 2)
+                if (naranja(pix, a, b) && !naranja(ant, a, b)) n++;
+              return n;
+            }
+            float meteoro() {
+              for (int y = H*21/100; y < H*86/100; y += 8) for (int x = 155; x < 270; x += 8) {
+                int n = movidos(x, y, 24);
+                if (n >= 28 && movidos(x-12, y-12, 48) < n * 1.7f) return y + 12;
+              }
+              return -1;
+            }
+            // columnas de cada mundo: Egipto, Grecia, Roma, Paris, Nieve
+            static final int[][] COL = {
+              {189,140,52,214,162,62,214,162,62,198,150,59,200,151,60,214,162,62,214,162,62,215,164,63,181,140,55,187,146,58,212,162,66,214,162,62,214,162,62,207,158,65,193,144,55,214,162,62,214,162,62},
+              {216,211,201,236,232,223,236,232,222,211,207,196,225,223,214,235,231,221,235,231,221,237,232,223,155,182,192,153,182,193,238,233,223,236,232,222,232,231,221,219,216,207,219,216,205,235,231,221,235,232,222},
+              {165,82,46,188,97,56,190,96,59,183,94,56,171,84,49,190,96,55,190,96,56,190,96,56,174,79,41,204,113,80,187,96,59,194,96,55,190,96,56,185,96,58,167,82,42,190,96,56,190,96,59},
+              {33,32,39,41,40,48,41,40,52,39,40,49,34,33,42,41,40,49,41,40,52,41,40,52,37,33,44,171,161,139,44,34,10,41,40,52,42,39,49,41,40,49,33,32,41,41,40,49,41,40,49},
+              {215,224,226,229,239,243,229,239,244,204,210,216,229,236,239,229,238,245,229,238,245,225,236,239,198,212,221,182,202,209,229,238,245,229,238,245,229,238,245,205,217,221,218,229,232,228,238,239,228,238,242}
+            };
+            boolean fila(int x, int y, int w) {
+              int d = 0;
+              for (int j = 0; j < 17; j++) {
+                for (int k = 0; k < 3; k++) d += Math.abs(c(x+j*2, y, k) - COL[w][j*3+k]);
+                if (d >= 1122) return false;
+              }
+              return true;
+            }
+            float parecido(int x, int w) {
+              int si = 0, total = 0;
+              for (int y = H*17/100; y < H*92/100; y += 12) { total++; if (fila(x, y, w)) si++; }
+              return (float) si / total;
+            }
+            void play() {
+              long now = SystemClock.uptimeMillis();
+              // prueba el mundo actual y uno mas por cuadro (mas rapido)
+              int colX = -1; float arriba = 0, abajo = 0;
+              for (int i = 0; i < 2 && colX < 0; i++) {
+                int w = i == 0 ? mundo : (mundo + 1 + turno++ % 4) % COL.length;
+                for (int x = 56; x < W-36; x += 3) {
+                  float s = parecido(x+3, w);
+                  if (s <= .45f) continue;
+                  colX = x;
+                  for (int z = x+1; z < x+8 && z < W-36; z++) {
+                    float s2 = parecido(z+3, w);
+                    if (s2 > s) { s = s2; colX = z; }
+                  }
+                  mundo = w;
+                  break;
+                }
+              }
+              if (colX >= 0) {
+                int run = 0, best = 0, end = 0, igual = 0;
+                for (int y = H*17/100; y < H*92/100; y += 2) {
+                  boolean col = fila(colX+3, y, mundo);
+                  igual = col ? igual+1 : 0;
+                  if (igual >= 3) run = 0; else if (!col) run += 2;
+                  if (run > best) { best = run; end = y; }
+                }
+                if (best > H*.14f && best < H*.30f) { meta = end - best * .38f; visto = now; arriba = end - best; abajo = end; }
+              }
+              float target = meta > 0 && now - visto < 2500 ? meta : H * .5f;
+              int top = H*17/100; int[] rows = new int[H];
+              for (int y = top; y < H*9/10; y += 2) for (int x = W/4; x < W*43/100; x += 2) {
+                int R = c(x,y,0), G = c(x,y,1), B = c(x,y,2);
+                if (R > 110 && G < 72 && B < 80 && R > G*2) rows[y]++;
+              }
+              int mejor = 0, centro = 0;
+              for (int y = top; y < H*9/10 - 48; y += 2) {
+                int s = 0;
+                for (int k = 0; k < 48; k += 2) s += rows[y+k];
+                if (s > mejor) { mejor = s; centro = y; }
+              }
+              if (mejor < 8) return;
+              float suma = 0;
+              for (int k = 0; k < 48; k += 2) suma += (centro+k) * rows[centro+k];
+              float y = suma / mejor;
+              if (lastY >= 0 && now > lastT) vy = (y - lastY) / (now - lastT);
+              lastY = y; lastT = now;
+              if (corazon()) {
+                if (colX < 0 || colX > cx + 25) target = cy + 12;
+                else if (abajo > 0 && cy > arriba + 35 && cy < abajo - 30) target = cy + 12;
+              }
+              if (mundo == 3) {
+                float m = meteoro();
+                if (m > 0 && Math.abs(m - target + 20) < 55) target = m > target - 20 ? m - 30 : m + 80;
+              }
+              if (now - lastTap > 60 && now - lastTap < 160) {
+                if (impulso() && now - uoro > 4000) { uoro = now; boton(288, H - 89); }
+                else if (disponible(57, H - 117) && now - ux2 > 4000) { ux2 = now; boton(46, H - 106); }
+                else if (sinVidas() && disponible(57, H - 169) && now - uesc > 12000) { uesc = now; boton(46, H - 158); }
+              }
+              if (y + vy * 80 > target && vy >= 0 && now - lastTap > 180) {
+                lastTap = now; Tap.me.tap(sw * .7f, sh * .55f);
+              }
+            }
+          }
           E
       - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: BotAve, path: app/build/outputs/apk/debug/app-debug.apk}
