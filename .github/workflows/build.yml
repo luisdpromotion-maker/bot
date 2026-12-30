@@ -85,8 +85,8 @@ jobs:
             static Tap me; static volatile boolean on;
             protected void onServiceConnected() {
               me = this;
-              Button b = new Button(this); b.setText("▶2");
-              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶2"); });
+              Button b = new Button(this); b.setText("▶3");
+              b.setOnClickListener(v -> { on = !on; b.setText(on ? "■" : "▶3"); });
               WindowManager.LayoutParams p = new WindowManager.LayoutParams(150, 130,
                   WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                   WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3);
@@ -117,7 +117,7 @@ jobs:
           public class Cap extends Service {
             static final int W = 360;
             int H, stride, sw, sh; ByteBuffer buf;
-            float lastY = -1, vy; long lastT, lastTap;
+            float lastY = -1, vy; long lastT, lastTap; float meta;
             public IBinder onBind(Intent i) { return null; }
             public int onStartCommand(Intent i, int f, int id) {
               getSystemService(NotificationManager.class).createNotificationChannel(
@@ -158,14 +158,14 @@ jobs:
               }
               // columnas: dos bordes verticales largos separados ~42 px
               int colX = -1, colW = 0;
-              for (int x = W/4; x < W-50 && colX < 0; x++) {
+              for (int x = W*17/100; x < W-50 && colX < 0; x++) {
                 float best = .55f;
                 for (int w = 38; w < 47; w++) {
                   float s = Math.min(e[x], Math.max(e[x+w-1], Math.max(e[x+w], e[x+w+1])));
                   if (s > best) { best = s; colX = x; colW = w; }
                 }
               }
-              float target = H * .5f;
+              float target = meta > 0 ? meta : H * .5f;
               if (colX >= 0) {
                 // el hueco: tramo mas largo que no se parece a la columna
                 int len = colW - 6; int[][] t = new int[len][3];
@@ -182,7 +182,7 @@ jobs:
                   run = d < 22 * len * 3 ? 0 : run + 1;
                   if (run > best) { best = run; end = y; }
                 }
-                if (best > H*.15f && best < H*.42f) target = end - best * .38f;
+                if (best > H*.15f && best < H*.42f) target = meta = end - best * .38f;
               }
               // ave: pixeles rojos en su franja
               int top = H*17/100; int[] rows = new int[H];
